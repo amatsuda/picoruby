@@ -1,0 +1,53 @@
+name: Repeat the socket tests
+on:
+  push:
+    branches: [ci-socket-segv]
+permissions:
+  contents: read
+jobs:
+  repeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [prA, prB, masterA]
+        n: [1, 2, 3, 4, 5]
+    env:
+      CODE: ${{ matrix.code }}
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        fetch-depth: 0
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '4.0.10'
+        bundler-cache: true
+    - name: Take the gem of master
+      if: matrix.code == 'masterA'
+      run: |
+        git fetch -q https://github.com/picoruby/picoruby master
+        rm -rf mrbgems/picoruby-socket
+        git checkout FETCH_HEAD -- mrbgems/picoruby-socket
+    - name: Fix the collector
+      run: |
+        c=${{ matrix.code }}
+        git -C mrbgems/picoruby-mruby/lib/mruby apply --verbose $PWD/build_config/gcfix${c: -1}.diff
+    - name: Core dumps
+      run: |
+        sudo apt-get update -q > /dev/null; sudo apt-get install -y -q gdb > /dev/null || true; which gdb
+        sudo sysctl -w kernel.core_pattern=/tmp/core.%p
+    - name: The CI job itself
+      run: |
+        ulimit -c unlimited
+        export CFLAGS=-g
+        rake test:gems:picoruby > /tmp/first.log 2>&1 || echo "FIRST RUN FAILED"
+        tail -15 /tmp/first.log; ls -l /tmp/core.* /tmp/SocketIOTest.rb || true
+        for c in /tmp/core.*; do [ -e "$c" ] && sudo gdb -batch -ex 'thread apply all bt 40' -ex 'info registers' build/picoruby-test/bin/picoruby "$c" 2>/dev/null; done; sudo rm -f /tmp/core.*
+    - name: Repeat
+      run: |
+        ulimit -c unlimited
+        sed -i 's/^rescue => e$/rescue Exception => e; $stderr.puts e.class; $stderr.flush; exit!(9) if e.is_a?(NoMemoryError)/' /tmp/SocketIOTest.rb
+        grep -c 'NoMemoryError' /tmp/SocketIOTest.rb
+        ruby build_config/seg-loop.rb 1300

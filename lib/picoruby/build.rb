@@ -303,13 +303,13 @@ module MRuby
       else
         cc.defines << "NDEBUG=1"
         cc.flags << "-Os"
+        cc.flags << "-g"
         cc.flags << "-finline-functions"
         cc.flags << "-ffunction-sections"
         cc.flags << "-fdata-sections"
         cc.flags << "-fomit-frame-pointer"
         # cc.flags << "-flto" # Build fails with -flto
         unless cc.command == "clang" || cc.command == "emcc"
-          linker.flags << "-s" unless RUBY_PLATFORM.include?("darwin")
           linker.flags << (RUBY_PLATFORM.include?("darwin") ? "-Wl,-dead_strip" : "-Wl,--gc-sections")
         end
       end
